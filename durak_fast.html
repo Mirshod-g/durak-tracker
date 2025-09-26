@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Durak Card Tracker</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;margin:18px;background:#f7f9fc;color:#0b1220}
+    h1{font-size:20px;margin-bottom:6px}
+    .card{display:inline-block;padding:6px 8px;border-radius:6px;margin:4px;box-shadow:0 1px 2px rgba(0,0,0,0.05);background:#fff;cursor:pointer}
+    textarea{width:100%;min-height:64px;padding:8px;border-radius:6px;border:1px solid #ddd}
+    .row{display:flex;gap:12px}
+    .col{flex:1}
+    button{padding:8px 12px;border-radius:8px;border:0;background:#2563eb;color:white;cursor:pointer}
+    .small{font-size:13px;color:#475569}
+    .out{margin-top:12px;padding:12px;background:#fff;border-radius:8px;border:1px solid #e6eef8}
+    select{padding:6px;border-radius:6px}
+    .deck-grid{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin-top:10px}
+  </style>
+</head>
+<body>
+  <h1>Durak — карталар трекери</h1>
+  <p class="small">Керакли картани босиш орқали киритинг — у дарҳол “кетган карталар” рўйхатига қўшилади. Ҳисоблаш автоматик амал қилади.</p>
+
+  <div style="margin-top:10px;">
+    <label>Трумф тури:</label>
+    <select id="trump">
+      <option value="♠">Spades ♠</option>
+      <option value="♥">Hearts ♥</option>
+      <option value="♦">Diamonds ♦</option>
+      <option value="♣">Clubs ♣</option>
+      <option value="">(Йўқ/маълум эмас)</option>
+    </select>
+  </div>
+
+  <h3 style="margin-top:16px">Кетган картани босинг:</h3>
+  <div id="deck" class="deck-grid"></div>
+
+  <div style="margin-top:12px">
+    <label>Сиздаги карта(лар) (комма билан):</label>
+    <textarea id="hand" placeholder="9♠, K♦"></textarea>
+  </div>
+
+  <div id="result" class="out" aria-live="polite"></div>
+
+  <script>
+    const ranks = ['6','7','8','9','10','J','Q','K','A'];
+    const suits = ['♠','♥','♦','♣'];
+
+    function buildDeck(){
+      const deck = [];
+      for(const r of ranks) for(const s of suits) deck.push(r + s);
+      return deck;
+    }
+
+    function parseList(s){
+      if(!s) return [];
+      return s.split(',').map(x=>x.trim()).filter(x=>x.length>0);
+    }
+
+    function normalize(card){
+      card = card.replace(/\\s+/g,'');
+      if(card.length<2) return null;
+      const last = card.slice(-1);
+      const rank = card.slice(0,-1).toUpperCase();
+      const suitMap = {'S':'♠','SPADE':'♠','H':'♥','HEART':'♥','D':'♦','DIAMOND':'♦','C':'♣','CLUB':'♣','♠':'♠','♥':'♥','♦':'♦','♣':'♣'};
+      const suit = suitMap[last.toUpperCase()] || suitMap[last] || last;
+      if(!suits.includes(suit)) return null;
+      const rankMap = {'T':'10','10':'10','A':'A','K':'K','Q':'Q','J':'J','6':'6','7':'7','8':'8','9':'9'};
+      const r = rankMap[rank] || rank;
+      if(!ranks.includes(r)) return null;
+      return r + suit;
+    }
+
+    function parseCards(text){
+      return parseList(text).map(normalize).filter(x=>x);
+    }
+
+    function cardCompare(a,b){
+      const ra = ranks.indexOf(a.slice(0,-1));
+      const rb = ranks.indexOf(b.slice(0,-1));
+      if(ra!==rb) return ra-rb;
+      return suits.indexOf(a.slice(-1)) - suits.indexOf(b.slice(-1));
+    }
+
+    const played = new Set();
+
+    function renderDeck(){
+      const deckDiv = document.getElementById('deck');
+      deckDiv.innerHTML = '';
+      buildDeck().forEach(c=>{
+        const btn = document.createElement('div');
+        btn.className = 'card';
+        btn.textContent = c;
+        if(played.has(c)){
+          btn.style.background = '#e5e7eb';
+          btn.style.textDecoration = 'line-through';
+        }
+        btn.onclick = ()=>{
+          if(played.has(c)){
+            played.delete(c);
+          }else{
+            played.add(c);
+          }
+          renderDeck();
+          compute();
+        };
+        deckDiv.appendChild(btn);
+      });
+    }
+
+    function compute(){
+      const trump = document.getElementById('trump').value;
+      const handRaw = document.getElementById('hand').value;
+      const hand = parseCards(handRaw);
+      const deck = buildDeck();
+      const seen = new Set([...played, ...hand]);
+      const unseen = deck.filter(c=>!seen.has(c));
+
+      const counts = { '♠':0,'♥':0,'♦':0,'♣':0 };
+      unseen.forEach(c=> counts[c.slice(-1)]++);
+      unseen.sort(cardCompare);
+      hand.sort(cardCompare);
+
+      const lowestNonTrump = hand.find(c => c.slice(-1)!==trump) || hand[0];
+      const lowestTrump = hand.find(c => c.slice(-1)===trump);
+
+      let html = '';
+      html += '<strong>Ўйинда кетган карталар:</strong> ' + ([...played].length? [...played].join(', '): 'йўқ') + '<br/>';
+      html += '<strong>Сиздаги карта(лар):</strong> ' + (hand.length? hand.join(', '): 'йўқ') + '<br/>';
+      html += '<hr/>';
+      html += '<strong>Ҳануз кўрилмаган (қолган) карталар, ' + unseen.length + ' та:</strong><br/>';
+      html += unseen.map(c=>'<span class="card">'+c+'</span>').join('') + '<br/>';
+      html += '<div style="margin-top:8px"><strong>Қолган карталар сони (ҳар бир масть):</strong><br/>';
+      html += Object.keys(counts).map(s=> s + ': ' + counts[s]).join(' | ') + '</div>';
+
+      html += '<hr/>';
+      html += '<strong>Тавсия (оддий):</strong><br/>';
+      if(hand.length===0) html += 'Сизнинг қўлингиз бўш.';
+      else{
+        html += 'Ҳужум учун энг паст карта (non-trump афзал): ' + (lowestNonTrump? '<span class="card">'+lowestNonTrump+'</span>':'-') + '<br/>';
+        html += 'Агар паст карта йўқ бўлса, паст трумф: ' + (lowestTrump? '<span class="card">'+lowestTrump+'</span>':'(трумф йўқ)') + '<br/>';
+      }
+
+      document.getElementById('result').innerHTML = html;
+    }
+
+    document.getElementById('hand').addEventListener('input', compute);
+    document.getElementById('trump').addEventListener('change', compute);
+
+    renderDeck();
+    compute();
+  </script>
+</body>
+</html>
